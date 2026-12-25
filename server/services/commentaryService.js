@@ -1,20 +1,19 @@
+
 const { GoogleGenAI } = require("@google/genai");
 
-// Read API key from server/.env
+// Initialize Gemini
 const apiKey = process.env.GEMINI_API_KEY;
 
-// Initialize Gemini only when key exists
 const ai = apiKey
   ? new GoogleGenAI({ apiKey })
   : null;
 
-// Model can be changed through .env if needed
 const MODEL =
   process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 let aiRequestPending = false;
 
-// Existing rule-based fallback
+// Rule-based fallback commentary
 function fallbackCommentary(ball, match) {
   const { runs, wicket, outcome } = ball;
 
@@ -60,11 +59,10 @@ function fallbackCommentary(ball, match) {
   return `${runs} runs added to the scoreboard.`;
 }
 
-// Generate real AI commentary
+// Generate live AI commentary
 async function generateCommentary(ball, match) {
   const fallback = fallbackCommentary(ball, match);
 
-  // Keep the match working without Gemini
   if (!ai || aiRequestPending) {
     return fallback;
   }
@@ -102,7 +100,6 @@ Return only the commentary sentence.
       contents: prompt,
     });
 
-    // Release the request lock when the API call settles
     request.then(
       () => {
         aiRequestPending = false;
@@ -112,7 +109,6 @@ Return only the commentary sentence.
       }
     );
 
-    // Don't delay the live match indefinitely
     let timeoutId;
 
     const timeout = new Promise((_, reject) => {
@@ -124,10 +120,7 @@ Return only the commentary sentence.
     let response;
 
     try {
-      response = await Promise.race([
-        request,
-        timeout,
-      ]);
+      response = await Promise.race([request, timeout]);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -142,16 +135,83 @@ Return only the commentary sentence.
 
     return commentary;
   } catch (error) {
-    console.warn(
-      "Gemini fallback:",
-      error.message
-    );
-
+    console.warn("Gemini fallback:", error.message);
     return fallback;
   }
+}
+
+// Generate AI match insights from actual match data
+async function generateMatchInsights(question, match, recentBalls) {
+  if (!ai) {
+    throw new Error("Gemini API is not configured.");
+  }
+
+  const recentDeliveries = recentBalls
+    .slice(0, 10)
+    .map((ball) => ({
+      over: ball.over,
+      runs: ball.runs,
+      outcome: ball.outcome,
+      wicket: ball.wicket,
+    }));
+
+  const matchContext = {
+    teamA: match.teamA,
+    teamB: match.teamB,
+    battingTeam: match.battingTeam,
+    bowlingTeam: match.bowlingTeam,
+    innings: match.innings,
+    score: `${match.runs}/${match.wickets}`,
+    overs: match.overs,
+    runRate: match.runRate,
+    target: match.target,
+    requiredRuns: match.requiredRuns,
+    ballsRemaining: match.ballsRemaining,
+    status: match.status,
+  };
+
+  const prompt = `
+You are Krikbuzz Live's cricket analyst.
+
+Answer the fan's question using ONLY the match data below.
+
+Rules:
+- Be clear, friendly and easy to understand.
+- Keep the answer within 100 words.
+- Never invent player names, statistics or match events.
+- If information is unavailable, clearly say so.
+- Distinguish facts from predictions.
+- Do not claim a team will definitely win.
+- Explain calculations briefly when relevant.
+
+CURRENT MATCH DATA:
+${JSON.stringify(matchContext, null, 2)}
+
+RECENT DELIVERIES:
+${JSON.stringify(recentDeliveries, null, 2)}
+
+FAN QUESTION:
+${question}
+
+Give the answer directly.
+`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+  });
+
+  const answer = response.text?.trim();
+
+  if (!answer) {
+    throw new Error("Gemini returned an empty answer.");
+  }
+
+  return answer;
 }
 
 module.exports = {
   generateCommentary,
   fallbackCommentary,
+  generateMatchInsights,
 };

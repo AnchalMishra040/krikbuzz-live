@@ -1,8 +1,12 @@
+
 const dns = require("dns");
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
+
+const dotenv = require("dotenv");
+dotenv.config();
+
 const express = require("express");
 const cors = require("cors");
-const dotenv = require("dotenv");
 const http = require("http");
 const { Server } = require("socket.io");
 
@@ -14,7 +18,7 @@ const {
   getBallHistory,
 } = require("./services/matchSimulator");
 
-dotenv.config();
+const insightsRoutes = require("./routes/insightsRoutes");
 
 const app = express();
 const server = http.createServer(app);
@@ -54,6 +58,9 @@ app.get("/api/matches/demo/balls", (req, res) => {
     balls: getBallHistory(),
   });
 });
+
+// AI Match Insights API
+app.use("/api/insights", insightsRoutes);
 
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
