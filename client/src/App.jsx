@@ -24,13 +24,11 @@ function Scorecard({ match, balls }) {
   ).length;
 
   const runs = deliveries.reduce(
-    (sum, b) => sum + (Number(b.runs) || 0),
-    0
+    (sum, b) => sum + (Number(b.runs) || 0), 0
   );
 
   const extras = deliveries.reduce(
-    (sum, b) => sum + (Number(b.extra) || 0),
-    0
+    (sum, b) => sum + (Number(b.extra) || 0), 0
   );
 
   const wickets = deliveries.filter((b) => b.wicket).length;
@@ -162,6 +160,32 @@ function App() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
 
+  // Authentication
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(
+    () => localStorage.getItem("krikbuzz_token") || ""
+  );
+  const [authMode, setAuthMode] = useState("login");
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+
+  // Fan predictions
+  const [selectedWinner, setSelectedWinner] = useState("");
+  const [myPrediction, setMyPrediction] = useState(null);
+  const [predictionLoading, setPredictionLoading] = useState(false);
+  const [predictionMessage, setPredictionMessage] = useState("");
+  const [predictionError, setPredictionError] = useState("");
+
+  // Leaderboard
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState("");
+
   const navigateTo = (sectionId) => {
     document.getElementById(sectionId)?.scrollIntoView({
       behavior: "smooth",
@@ -169,6 +193,47 @@ function App() {
     });
   };
 
+  // Verify login session
+  useEffect(() => {
+    if (!token) {
+      setUser(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const verifySession = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/auth/me`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error("Session expired");
+        }
+
+        if (!cancelled) setUser(data.user);
+      } catch {
+        if (!cancelled) {
+          localStorage.removeItem("krikbuzz_token");
+          setToken("");
+          setUser(null);
+        }
+      }
+    };
+
+    verifySession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Socket connection
   useEffect(() => {
     const socket = io(SOCKET_URL);
 
@@ -179,7 +244,6 @@ function App() {
 
     socket.on("disconnect", () => {
       setConnected(false);
-      console.log("Disconnected from server");
     });
 
     socket.on("match:update", (data) => {
@@ -196,16 +260,90 @@ function App() {
           ball,
           ...previousBalls.filter((item) => item.id !== ball.id),
         ];
-
         return updated.slice(0, 300);
       });
     });
 
-    return () => {
-      socket.disconnect();
-    };
+    return () => socket.disconnect();
   }, []);
 
+  // Signup and Login
+  const handleAuth = async (event) => {
+    event.preventDefault();
+
+    if (authLoading) return;
+
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+
+    try {
+      const endpoint = authMode === "signup" ? "signup" : "login";
+
+      const body =
+        authMode === "signup"
+          ? {
+              name: authName.trim(),
+              email: authEmail.trim(),
+              password: authPassword,
+            }
+          : {
+              email: authEmail.trim(),
+              password: authPassword,
+            };
+
+      const response = await fetch(
+        `${API_URL}/api/auth/${endpoint}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Authentication failed.");
+      }
+
+      localStorage.setItem("krikbuzz_token", data.token);
+      setToken(data.token);
+      setUser(data.user);
+
+      setAuthPassword("");
+      setAuthName("");
+      setAuthEmail("");
+      setAuthOpen(false);
+      setAuthError("");
+      setAuthMessage("");
+    } catch (error) {
+      setAuthError(error.message || "Something went wrong.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem("krikbuzz_token");
+    setToken("");
+    setUser(null);
+    setMyPrediction(null);
+    setSelectedWinner("");
+    setAuthOpen(false);
+    setAuthMessage("You have logged out successfully.");
+  };
+
+  const openAuth = (mode) => {
+    setAuthMode(mode);
+    setAuthOpen(true);
+    setAuthError("");
+    setAuthMessage("");
+  };
+
+  // AI Insights
   const askAI = async (event) => {
     event.preventDefault();
 
@@ -221,28 +359,147 @@ function App() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          question: question.trim(),
-        }),
+        body: JSON.stringify({ question: question.trim() }),
       });
 
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Unable to get AI insights."
-        );
+        throw new Error(data.message || "Unable to get AI insights.");
       }
 
       setAiAnswer(data.answer);
     } catch (error) {
-      setAiError(
-        error.message || "Something went wrong. Please try again."
-      );
+      setAiError(error.message || "Something went wrong.");
     } finally {
       setAiLoading(false);
     }
   };
+
+  // Fetch current user's prediction
+  useEffect(() => {
+    if (!token || !user || !match) {
+      setMyPrediction(null);
+      setSelectedWinner("");
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchMyPrediction = async () => {
+      setPredictionLoading(true);
+      setPredictionError("");
+      setPredictionMessage("");
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/predictions/my`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Unable to load prediction.");
+        }
+
+        if (!cancelled) {
+          setMyPrediction(data.prediction || null);
+          setSelectedWinner(data.prediction?.predictedWinner || "");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setPredictionError(error.message);
+        }
+      } finally {
+        if (!cancelled) setPredictionLoading(false);
+      }
+    };
+
+    fetchMyPrediction();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user, match?.cycle]);
+
+  // Submit fan prediction
+  const submitPrediction = async () => {
+    if (!user || !token) {
+      openAuth("login");
+      return;
+    }
+
+    if (!selectedWinner || predictionLoading) return;
+
+    setPredictionLoading(true);
+    setPredictionError("");
+    setPredictionMessage("");
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/predictions/submit`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            predictedWinner: selectedWinner,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to submit prediction.");
+      }
+
+      setMyPrediction(data.prediction);
+      setPredictionMessage("Your prediction has been submitted successfully!");
+    } catch (error) {
+      setPredictionError(error.message);
+    } finally {
+      setPredictionLoading(false);
+    }
+  };
+
+  // Fetch leaderboard
+  const fetchLeaderboard = async () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/leaderboard`);
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to load leaderboard.");
+      }
+
+      setLeaderboard(data.leaderboard || []);
+    } catch (error) {
+      setLeaderboardError(error.message);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLeaderboard();
+
+    const interval = setInterval(() => {
+      fetchLeaderboard();
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, []);
 
   if (!match) {
     return (
@@ -274,10 +531,110 @@ function App() {
           <a href="#leaderboard">Leaderboard</a>
         </div>
 
-        <button className="profile" disabled>
-          Fan Login
-        </button>
+        <div className="auth-nav">
+          {user ? (
+            <>
+              <span className="fan-welcome">Hi, {user.name}</span>
+              <button className="profile" onClick={logout}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button
+              className="profile"
+              onClick={() => openAuth("login")}
+            >
+              Fan Login
+            </button>
+          )}
+        </div>
       </nav>
+
+      {authOpen && (
+        <div className="auth-overlay">
+          <section className="auth-card">
+            <button
+              className="auth-close"
+              onClick={() => setAuthOpen(false)}
+              aria-label="Close"
+            >
+              ×
+            </button>
+
+            <h2>
+              {authMode === "signup" ? "Join Krikbuzz Live" : "Welcome Back!"}
+            </h2>
+
+            <p className="muted">
+              {authMode === "signup"
+                ? "Create your fan account and join the game."
+                : "Login to your Krikbuzz fan account."}
+            </p>
+
+            <form onSubmit={handleAuth}>
+              {authMode === "signup" && (
+                <input
+                  type="text"
+                  placeholder="Your name"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  required
+                  maxLength={60}
+                />
+              )}
+
+              <input
+                type="email"
+                placeholder="Email address"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                required
+              />
+
+              <input
+                type="password"
+                placeholder="Password (minimum 6 characters)"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                required
+                minLength={6}
+              />
+
+              {authError && (
+                <p className="ai-error" role="alert">{authError}</p>
+              )}
+
+              <button
+                className="primary-btn"
+                type="submit"
+                disabled={authLoading}
+              >
+                {authLoading
+                  ? "Please wait..."
+                  : authMode === "signup"
+                    ? "Create Account"
+                    : "Login"}
+              </button>
+            </form>
+
+            <p className="auth-switch">
+              {authMode === "signup"
+                ? "Already have an account?"
+                : "New to Krikbuzz?"}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === "signup" ? "login" : "signup");
+                  setAuthError("");
+                }}
+              >
+                {authMode === "signup" ? " Login" : " Sign Up"}
+              </button>
+            </p>
+          </section>
+        </div>
+      )}
 
       <main className="container">
         <div className="page-heading">
@@ -368,9 +725,7 @@ function App() {
             </div>
 
             {balls.length === 0 ? (
-              <p className="muted">
-                Waiting for the first delivery...
-              </p>
+              <p className="muted">Waiting for the first delivery...</p>
             ) : (
               <div className="ball-list">
                 {balls.map((ball) => (
@@ -389,7 +744,6 @@ function App() {
           <div className="side-panels">
             <section className="panel ai-panel">
               <h2>AI Match Insights ✨</h2>
-
               <p className="muted">
                 Ask anything about the live match. Gemini AI will
                 analyse the current score and recent deliveries.
@@ -400,7 +754,7 @@ function App() {
                   type="text"
                   placeholder="Will India win this match?"
                   value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
+                  onChange={(e) => setQuestion(e.target.value)}
                   maxLength={300}
                   disabled={aiLoading}
                 />
@@ -421,9 +775,7 @@ function App() {
               )}
 
               {aiError && (
-                <p className="ai-error" role="alert">
-                  {aiError}
-                </p>
+                <p className="ai-error" role="alert">{aiError}</p>
               )}
 
               {aiAnswer && (
@@ -434,21 +786,153 @@ function App() {
               )}
             </section>
 
+            {/* Fan Predictions */}
             <section className="panel" id="predictions">
-              <h2>🏆 Fan Predictions</h2>
-              <p className="muted">
-                Fan predictions are coming in the next update.
-              </p>
-              <div className="prediction-buttons">
-                <button disabled>🇮🇳 India</button>
-                <button disabled>🇦🇺 Australia</button>
+              <div className="panel-heading">
+                <h2>🏆 Fan Predictions</h2>
+                <span className="live-text">+10 POINTS</span>
               </div>
+
+              <p className="muted">
+                Predict the winner of India vs Australia.
+                Get 10 points for a correct prediction.
+              </p>
+
+              {!user ? (
+                <button
+                  className="primary-btn"
+                  onClick={() => openAuth("login")}
+                >
+                  Login to Make a Prediction
+                </button>
+              ) : (
+                <>
+                  <p>
+                    Welcome, <strong>{user.name}</strong>!
+                  </p>
+
+                  {myPrediction ? (
+                    <div className="prediction-status">
+                      <p>Your submitted prediction:</p>
+                      <h3>
+                        {myPrediction.predictedWinner === "India"
+                          ? "🇮🇳 India"
+                          : "🇦🇺 Australia"}
+                      </h3>
+                      <p className="muted">
+                        Your prediction is locked for this match cycle.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="prediction-buttons">
+                        <button
+                          type="button"
+                          className={selectedWinner === "India" ? "selected" : ""}
+                          onClick={() => setSelectedWinner("India")}
+                          disabled={predictionLoading}
+                        >
+                          🇮🇳 India
+                        </button>
+
+                        <button
+                          type="button"
+                          className={selectedWinner === "Australia" ? "selected" : ""}
+                          onClick={() => setSelectedWinner("Australia")}
+                          disabled={predictionLoading}
+                        >
+                          🇦🇺 Australia
+                        </button>
+                      </div>
+
+                      <button
+                        className="primary-btn"
+                        onClick={submitPrediction}
+                        disabled={!selectedWinner || predictionLoading}
+                      >
+                        {predictionLoading
+                          ? "Submitting..."
+                          : "Submit Prediction"}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+
+              {predictionMessage && (
+                <p className="prediction-message" role="status">
+                  {predictionMessage}
+                </p>
+              )}
+
+              {predictionError && (
+                <p className="ai-error" role="alert">
+                  {predictionError}
+                </p>
+              )}
+
+              <p className="muted">
+                Match cycle: {match.cycle}
+              </p>
             </section>
 
+            {/* Leaderboard */}
             <section className="panel" id="leaderboard">
-              <h2>🥇 Leaderboard</h2>
+              <div className="panel-heading">
+                <h2>🥇 Fan Leaderboard</h2>
+                <button
+                  type="button"
+                  className="refresh-btn"
+                  onClick={fetchLeaderboard}
+                  disabled={leaderboardLoading}
+                >
+                  {leaderboardLoading ? "Loading..." : "↻ Refresh"}
+                </button>
+              </div>
+
               <p className="muted">
-                The fan leaderboard will appear here in the next update.
+                Top fans ranked by their prediction points.
+              </p>
+
+              {leaderboardError && (
+                <p className="ai-error" role="alert">
+                  {leaderboardError}
+                </p>
+              )}
+
+              {leaderboard.length === 0 && !leaderboardLoading ? (
+                <p className="muted">
+                  No leaderboard entries available yet.
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {leaderboard.map((fan) => (
+                    <div
+                      className="leaderboard-row"
+                      key={fan.rank}
+                    >
+                      <span className="leaderboard-rank">
+                        {fan.rank === 1
+                          ? "🥇"
+                          : fan.rank === 2
+                            ? "🥈"
+                            : fan.rank === 3
+                              ? "🥉"
+                              : `#${fan.rank}`}
+                      </span>
+
+                      <strong>{fan.name}</strong>
+
+                      <span className="leaderboard-points">
+                        {fan.points} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="muted">
+                Leaderboard refreshes automatically every 15 seconds.
               </p>
             </section>
           </div>

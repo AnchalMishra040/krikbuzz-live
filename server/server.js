@@ -12,19 +12,28 @@ const { Server } = require("socket.io");
 
 const connectDB = require("./config/db");
 
+const authRoutes = require("./routes/authRoutes");
+const insightsRoutes = require("./routes/insightsRoutes");
+const predictionRoutes = require("./routes/predictionRoutes");
+const leaderboardRoutes = require("./routes/leaderboardRoutes");
+
 const {
   startMatchSimulator,
   getMatchState,
   getBallHistory,
 } = require("./services/matchSimulator");
 
-const insightsRoutes = require("./routes/insightsRoutes");
-
 const app = express();
 const server = http.createServer(app);
 
 app.use(cors());
 app.use(express.json());
+
+// API Routes
+app.use("/api/auth", authRoutes);
+app.use("/api/insights", insightsRoutes);
+app.use("/api/predictions", predictionRoutes);
+app.use("/api/leaderboard", leaderboardRoutes);
 
 const io = new Server(server, {
   cors: {
@@ -59,9 +68,7 @@ app.get("/api/matches/demo/balls", (req, res) => {
   });
 });
 
-// AI Match Insights API
-app.use("/api/insights", insightsRoutes);
-
+// Socket.IO
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
