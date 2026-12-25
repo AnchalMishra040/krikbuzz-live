@@ -2,6 +2,10 @@ const mongoose = require("mongoose");
 const Ball = require("../models/Ball");
 const Match = require("../models/Match");
 
+const {
+  generateCommentary,
+} = require("./commentaryService");
+
 const BALL_INTERVAL = 3000;
 const TRANSITION_DELAY = 5000;
 
@@ -28,10 +32,12 @@ let match = {
 
 let ballHistory = [];
 
+// Convert legal balls into cricket overs
 function getOvers(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 }
 
+// Prepare match information for frontend
 function getMatchState() {
   return {
     ...match,
@@ -41,50 +47,33 @@ function getMatchState() {
     runRate:
       match.legalBalls === 0
         ? "0.00"
-        : ((match.runs / match.legalBalls) * 6).toFixed(2),
+        : (
+            (match.runs / match.legalBalls) *
+            6
+          ).toFixed(2),
 
     requiredRuns:
-      match.innings === 2 && match.target !== null
-        ? Math.max(0, match.target - match.runs)
+      match.innings === 2 &&
+      match.target !== null
+        ? Math.max(
+            0,
+            match.target - match.runs
+          )
         : null,
 
     ballsRemaining: Math.max(
       0,
-      match.totalOvers * 6 - match.legalBalls
+      match.totalOvers * 6 -
+        match.legalBalls
     ),
   };
 }
 
-function getCommentary(outcome, runs) {
-  if (outcome === "W")
-    return "WICKET! What a breakthrough!";
-
-  if (outcome === "WD")
-    return "Wide ball! One extra run.";
-
-  if (outcome === "NB")
-    return "No ball! An extra run.";
-
-  if (runs === 6)
-    return "SIX! What a massive hit!";
-
-  if (runs === 4)
-    return "FOUR! Beautifully timed boundary!";
-
-  if (runs === 0)
-    return "Dot ball! Excellent bowling.";
-
-  if (runs === 1)
-    return "Single taken. Good running.";
-
-  if (runs === 2)
-    return "Two runs added to the total.";
-
-  return `${runs} runs scored.`;
-}
-
-// Save current match score in MongoDB
-async function saveMatch(state = match, session = null) {
+// Save match score in MongoDB
+async function saveMatch(
+  state = match,
+  session = null
+) {
   await Match.updateOne(
     {
       matchId: state.id,
@@ -109,7 +98,7 @@ async function saveMatch(state = match, session = null) {
   );
 }
 
-// Restore match score from MongoDB
+// Restore score after server restart
 async function loadMatch() {
   const savedMatch = await Match.findOne({
     matchId: match.id,
@@ -118,7 +107,10 @@ async function loadMatch() {
   if (!savedMatch) {
     await saveMatch();
 
-    console.log("Initial match score saved in MongoDB!");
+    console.log(
+      "Initial match score saved in MongoDB!"
+    );
+
     return;
   }
 
@@ -140,20 +132,22 @@ async function loadMatch() {
   );
 }
 
-// Load ball history of current match cycle
+// Load saved ball history
 async function loadHistory() {
   ballHistory = await Ball.find({
     matchId: match.id,
     cycle: match.cycle,
   })
     .sort({ timestamp: -1 })
-    .limit(100)
+    .limit(300)
     .lean();
 }
 
+// Check whether innings or match is finished
 function getFinishedStatus(state) {
   const inningsOver =
-    state.legalBalls >= state.totalOvers * 6 ||
+    state.legalBalls >=
+      state.totalOvers * 6 ||
     state.wickets >= 10;
 
   const chaseComplete =
@@ -170,22 +164,28 @@ function getFinishedStatus(state) {
   return "live";
 }
 
-// Simulate one cricket delivery
+// Simulate one live cricket delivery
 async function simulateBall(io) {
   if (processing || match.status !== "live") {
     return;
   }
 
-  // Prevent an extra ball if innings already ended
-  const finishedStatus = getFinishedStatus(match);
+  // Prevent overlapping deliveries
+  processing = true;
 
-  if (finishedStatus !== "live") {
-    const finishedMatch = {
-      ...match,
-      status: finishedStatus,
-    };
+  let session = null;
 
-    try {
+  try {
+    const finishedStatus =
+      getFinishedStatus(match);
+
+    // Prevent extra delivery after innings ends
+    if (finishedStatus !== "live") {
+      const finishedMatch = {
+        ...match,
+        status: finishedStatus,
+      };
+
       await saveMatch(finishedMatch);
 
       match = finishedMatch;
@@ -196,21 +196,10 @@ async function simulateBall(io) {
       );
 
       scheduleTransition(io);
-    } catch (error) {
-      console.error(
-        "Match status save failed:",
-        error.message
-      );
+
+      return;
     }
 
-    return;
-  }
-
-  processing = true;
-
-  let session = null;
-
-  try {
     const outcomes = [
       0, 0, 0,
       1, 1, 1,
@@ -221,7 +210,9 @@ async function simulateBall(io) {
 
     const outcome =
       outcomes[
-        Math.floor(Math.random() * outcomes.length)
+        Math.floor(
+          Math.random() * outcomes.length
+        )
       ];
 
     let runs = 0;
@@ -249,9 +240,26 @@ async function simulateBall(io) {
       nextMatch.legalBalls += 1;
     }
 
-    nextMatch.status = getFinishedStatus(nextMatch);
+    nextMatch.status =
+      getFinishedStatus(nextMatch);
 
     deliveryNumber += 1;
+
+    // Data for this delivery
+    const ballEvent = {
+      runs,
+      extra,
+      wicket: outcome === "W",
+      outcome: String(outcome),
+    };
+
+    // Generate Gemini AI commentary
+    // Automatically uses fallback if unavailable
+    const commentary =
+      await generateCommentary(
+        ballEvent,
+        nextMatch
+      );
 
     const ball = {
       id: `${Date.now()}-${deliveryNumber}`,
@@ -259,37 +267,44 @@ async function simulateBall(io) {
       cycle: nextMatch.cycle,
       innings: nextMatch.innings,
       over: getOvers(nextMatch.legalBalls),
-      runs,
-      extra,
-      wicket: outcome === "W",
-      outcome: String(outcome),
-      commentary: getCommentary(outcome, runs),
+
+      ...ballEvent,
+
+      commentary,
       timestamp: new Date(),
     };
 
-    // Save ball and score together as one transaction
+    // Save ball and match atomically
     session = await mongoose.startSession();
 
     await session.withTransaction(async () => {
-      await Ball.create([ball], {
-        session,
-      });
+      await Ball.create(
+        [ball],
+        { session }
+      );
 
-      await saveMatch(nextMatch, session);
+      await saveMatch(
+        nextMatch,
+        session
+      );
     });
 
-    // Update local state only after successful database save
+    // Update memory only after database success
     match = nextMatch;
 
     ballHistory.unshift(ball);
 
-    if (ballHistory.length > 100) {
+    if (ballHistory.length > 300) {
       ballHistory.pop();
     }
 
-    // Send live updates to connected users
-    io.to(match.id).emit("ball:new", ball);
+    // Send ball and AI commentary to frontend
+    io.to(match.id).emit(
+      "ball:new",
+      ball
+    );
 
+    // Send updated scoreboard
     io.to(match.id).emit(
       "match:update",
       getMatchState()
@@ -309,14 +324,21 @@ async function simulateBall(io) {
     );
   } finally {
     if (session) {
-      await session.endSession();
+      try {
+        await session.endSession();
+      } catch (error) {
+        console.error(
+          "Session cleanup failed:",
+          error.message
+        );
+      }
     }
 
     processing = false;
   }
 }
 
-// Move to next innings or next demo match
+// Transition to next innings or new demo match
 function scheduleTransition(io) {
   if (transitionTimer) return;
 
@@ -327,86 +349,101 @@ function scheduleTransition(io) {
     return;
   }
 
-  transitionTimer = setTimeout(async () => {
-    const previousStatus = match.status;
-    const nextMatch = { ...match };
+  transitionTimer = setTimeout(
+    async () => {
+      const previousStatus =
+        match.status;
 
-    try {
-      if (previousStatus === "innings-break") {
-        const firstInningsScore = match.runs;
+      const nextMatch = { ...match };
 
-        nextMatch.innings = 2;
-        nextMatch.battingTeam = match.teamB;
-        nextMatch.bowlingTeam = match.teamA;
-        nextMatch.runs = 0;
-        nextMatch.wickets = 0;
-        nextMatch.legalBalls = 0;
-        nextMatch.target = firstInningsScore + 1;
-        nextMatch.status = "live";
-      } else if (
-        previousStatus === "completed"
-      ) {
-        nextMatch.cycle += 1;
-        nextMatch.innings = 1;
-        nextMatch.battingTeam = match.teamA;
-        nextMatch.bowlingTeam = match.teamB;
-        nextMatch.runs = 0;
-        nextMatch.wickets = 0;
-        nextMatch.legalBalls = 0;
-        nextMatch.target = null;
-        nextMatch.status = "live";
-      }
+      try {
+        if (
+          previousStatus ===
+          "innings-break"
+        ) {
+          const firstInningsScore =
+            match.runs;
 
-      // Save transition before updating users
-      await saveMatch(nextMatch);
+          nextMatch.innings = 2;
+          nextMatch.battingTeam =
+            match.teamB;
+          nextMatch.bowlingTeam =
+            match.teamA;
+          nextMatch.runs = 0;
+          nextMatch.wickets = 0;
+          nextMatch.legalBalls = 0;
+          nextMatch.target =
+            firstInningsScore + 1;
+          nextMatch.status = "live";
+        } else if (
+          previousStatus === "completed"
+        ) {
+          nextMatch.cycle += 1;
+          nextMatch.innings = 1;
+          nextMatch.battingTeam =
+            match.teamA;
+          nextMatch.bowlingTeam =
+            match.teamB;
+          nextMatch.runs = 0;
+          nextMatch.wickets = 0;
+          nextMatch.legalBalls = 0;
+          nextMatch.target = null;
+          nextMatch.status = "live";
+        }
 
-      match = nextMatch;
+        // Save transition before notifying users
+        await saveMatch(nextMatch);
 
-      if (previousStatus === "completed") {
-        ballHistory = [];
+        match = nextMatch;
+
+        if (
+          previousStatus === "completed"
+        ) {
+          ballHistory = [];
+
+          io.to(match.id).emit(
+            "balls:history",
+            []
+          );
+        }
 
         io.to(match.id).emit(
-          "balls:history",
-          []
+          "match:update",
+          getMatchState()
         );
+
+        console.log(
+          `Match transition saved: Cycle ${match.cycle}, Innings ${match.innings}`
+        );
+      } catch (error) {
+        console.error(
+          "Match transition failed:",
+          error.message
+        );
+      } finally {
+        transitionTimer = null;
+
+        // Retry unsuccessful transition
+        if (
+          match.status ===
+            "innings-break" ||
+          match.status === "completed"
+        ) {
+          scheduleTransition(io);
+        }
       }
-
-      io.to(match.id).emit(
-        "match:update",
-        getMatchState()
-      );
-
-      console.log(
-        `Match transition saved: Cycle ${match.cycle}, Innings ${match.innings}`
-      );
-    } catch (error) {
-      console.error(
-        "Match transition failed:",
-        error.message
-      );
-    } finally {
-      transitionTimer = null;
-
-      // Retry if database transition failed
-      if (
-        match.status === "innings-break" ||
-        match.status === "completed"
-      ) {
-        scheduleTransition(io);
-      }
-    }
-  }, TRANSITION_DELAY);
+    },
+    TRANSITION_DELAY
+  );
 }
 
-// Start the live cricket simulator
+// Start live match simulator
 async function startMatchSimulator(io) {
   if (timer) return;
 
   try {
-    // First restore match score
     await loadMatch();
 
-    // Then restore ball history
     await loadHistory();
 
     console.log(
@@ -417,7 +454,7 @@ async function startMatchSimulator(io) {
       "Demo match simulator started!"
     );
 
-    // Resume pending innings transition after restart
+    // Resume pending transition
     if (
       match.status === "innings-break" ||
       match.status === "completed"

@@ -4,6 +4,39 @@ import "./App.css";
 
 const SOCKET_URL = "http://localhost:5000";
 
+
+function Scorecard({ match, balls }) {
+  const [innings, setInnings] = useState(match.innings);
+  const deliveries = balls.filter(b => b.cycle === match.cycle && b.innings === innings);
+  const legal = deliveries.filter(b => !["WD", "NB"].includes(b.outcome)).length;
+  const runs = deliveries.reduce((sum, b) => sum + (Number(b.runs) || 0), 0);
+  const extras = deliveries.reduce((sum, b) => sum + (Number(b.extra) || 0), 0);
+  const wickets = deliveries.filter(b => b.wicket).length;
+  const count = outcome => deliveries.filter(b => String(b.outcome) === String(outcome)).length;
+  const rate = legal ? (runs * 6 / legal).toFixed(2) : "0.00";
+  const batting = innings === 1 ? match.teamA : match.teamB;
+  const bowling = innings === 1 ? match.teamB : match.teamA;
+  return (
+    <section className="panel detailed-scorecard">
+      <div className="panel-heading"><h2>Detailed Scorecard</h2><span className="live-text">DEMO</span></div>
+      <div className="innings-tabs">
+        {[1, 2].map(n => <button key={n} className={innings === n ? "selected" : ""} onClick={() => setInnings(n)}>Innings {n}</button>)}
+      </div>
+      <p className="muted">Team delivery statistics • {batting} batting vs {bowling} bowling</p>
+      <p className="scorecard-note">Calculated from loaded deliveries only. Individual player data is not available in this demo.</p>
+      {deliveries.length === 0 ? <p className="muted">No recorded deliveries for this innings yet.</p> : (
+        <>
+          <div className="table-wrap"><table><thead><tr><th>Batting summary</th><th>Runs</th><th>Legal balls</th><th>4s</th><th>6s</th><th>Wickets lost</th></tr></thead>
+          <tbody><tr><td>{batting}</td><td>{runs}</td><td>{legal}</td><td>{count(4)}</td><td>{count(6)}</td><td>{wickets}</td></tr></tbody></table></div>
+          <div className="table-wrap"><table><thead><tr><th>Bowling summary</th><th>Overs</th><th>Runs conceded</th><th>Wickets</th><th>Economy</th><th>Extras</th></tr></thead>
+          <tbody><tr><td>{bowling}</td><td>{Math.floor(legal/6)}.{legal%6}</td><td>{runs}</td><td>{wickets}</td><td>{rate}</td><td>{extras}</td></tr></tbody></table></div>
+          <div className="delivery-stats">{[["Dots",count(0)],["Singles",count(1)-count("WD")-count("NB")],["Twos",count(2)],["Threes",count(3)],["Fours",count(4)],["Sixes",count(6)],["Wides",count("WD")],["No balls",count("NB")]].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [match, setMatch] = useState(null);
   const [balls, setBalls] = useState([]);
@@ -37,7 +70,7 @@ function App() {
           ...previousBalls.filter((item) => item.id !== ball.id),
         ];
 
-        return updated.slice(0, 100);
+        return updated.slice(0, 300);
       });
     });
 
@@ -164,6 +197,8 @@ function App() {
             </div>
           </div>
         </section>
+
+        <Scorecard match={match} balls={balls} />
 
         <div className="content-grid">
           <section className="panel commentary">

@@ -371,3 +371,17 @@ footer {
     font-size: 25px;
   }
 }
+.detailed-scorecard { margin-top: 25px; }
+.innings-tabs { display:flex; gap:10px; margin-bottom:15px; }
+.innings-tabs button { padding:9px 16px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:7px; cursor:pointer; }
+.innings-tabs button.selected { background:#166534; color:#fff; border-color:#22c55e; }
+.scorecard-note { font-size:12px; color:#94a3b8; margin:10px 0 16px; }
+.table-wrap { overflow-x:auto; margin:12px 0; }
+.detailed-scorecard table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; white-space:nowrap; }
+.detailed-scorecard th,.detailed-scorecard td { padding:12px; border-bottom:1px solid #334155; }
+.detailed-scorecard th { color:#94a3b8; font-weight:500; }
+.delivery-stats { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.delivery-stats div { flex:1; min-width:65px; background:#1e293b; padding:10px; border-radius:7px; display:flex; flex-direction:column; gap:5px; }
+.delivery-stats span { color:#94a3b8; font-size:11px; }
+.delivery-stats strong { color:#4ade80; }
+
