@@ -1,9 +1,15 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 100px;
 }
 
 body {
@@ -17,13 +23,16 @@ body {
 }
 
 .navbar {
-  height: 75px;
+  min-height: 75px;
   padding: 0 7%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   background: #111c2e;
   border-bottom: 1px solid #26344a;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
 }
 
 .logo {
@@ -36,18 +45,37 @@ body {
   color: #22c55e;
 }
 
+.logo-button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
 .nav-links {
   display: flex;
+  align-items: center;
   gap: 32px;
+  position: relative;
+  z-index: 1001;
+}
+
+.nav-links a {
+  display: inline-block;
+  background: transparent;
+  border: none;
   color: #94a3b8;
+  font-family: inherit;
   font-size: 14px;
-}
-
-.nav-links span {
+  text-decoration: none;
   cursor: pointer;
+  padding: 12px 4px;
+  transition: color 0.2s ease;
+  pointer-events: auto;
 }
 
-.nav-links .active {
+.nav-links a:hover,
+.nav-links a.active {
   color: #22c55e;
 }
 
@@ -57,6 +85,8 @@ body {
   border: 1px solid #334155;
   padding: 10px 18px;
   border-radius: 8px;
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 
 .container {
@@ -112,6 +142,7 @@ h1 {
   border: 1px solid #315044;
   padding: 28px;
   border-radius: 16px;
+  scroll-margin-top: 100px;
 }
 
 .match-info {
@@ -212,6 +243,7 @@ h1 {
   border-radius: 13px;
   padding: 22px;
   margin-bottom: 18px;
+  scroll-margin-top: 100px;
 }
 
 .panel h2 {
@@ -222,31 +254,6 @@ h1 {
 .panel-heading {
   display: flex;
   justify-content: space-between;
-}
-
-.current-over {
-  background: #1b302d;
-  border-radius: 9px;
-  padding: 17px;
-  margin: 15px 0;
-}
-
-.current-over span {
-  color: #86efac;
-  font-size: 12px;
-}
-
-.current-over strong {
-  display: block;
-  color: #4ade80;
-  margin: 8px 0;
-}
-
-.current-over p,
-.ball-list p {
-  color: #cbd5e1;
-  font-size: 13px;
-  line-height: 1.6;
 }
 
 .ball-list > div {
@@ -273,6 +280,12 @@ h1 {
   flex-shrink: 0;
 }
 
+.ball-list p {
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .side-panels input {
   width: 100%;
   padding: 12px;
@@ -291,7 +304,8 @@ h1 {
   border: none;
   border-radius: 7px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .prediction-buttons {
@@ -307,19 +321,8 @@ h1 {
   color: white;
   border: 1px solid #334155;
   border-radius: 7px;
-  cursor: pointer;
-}
-
-.leader {
-  display: flex;
-  justify-content: space-between;
-  padding: 12px 0;
-  border-bottom: 1px solid #29374a;
-  font-size: 13px;
-}
-
-.leader b {
-  color: #4ade80;
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 footer {
@@ -329,13 +332,117 @@ footer {
   padding: 30px 0;
 }
 
+.detailed-scorecard {
+  margin-top: 25px;
+}
+
+.innings-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.innings-tabs button {
+  padding: 9px 16px;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.innings-tabs button.selected {
+  background: #166534;
+  color: #fff;
+  border-color: #22c55e;
+}
+
+.scorecard-note {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 10px 0 16px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+.detailed-scorecard table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.detailed-scorecard th,
+.detailed-scorecard td {
+  padding: 12px;
+  border-bottom: 1px solid #334155;
+}
+
+.detailed-scorecard th {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.delivery-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.delivery-stats div {
+  flex: 1;
+  min-width: 65px;
+  background: #1e293b;
+  padding: 10px;
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.delivery-stats span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.delivery-stats strong {
+  color: #4ade80;
+}
+
+.loading-message {
+  text-align: center;
+  padding: 100px 20px;
+}
+
+/* Navigation target positions */
+#match-centre,
+#predictions,
+#leaderboard {
+  scroll-margin-top: 110px;
+}
+
 @media (max-width: 750px) {
   .navbar {
-    padding: 0 5%;
+    padding: 15px 5%;
+    flex-wrap: wrap;
+    gap: 15px;
   }
 
   .nav-links {
-    display: none;
+    display: flex;
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nav-links a {
+    font-size: 12px;
   }
 
   .container {
@@ -370,18 +477,68 @@ footer {
   .page-heading h1 {
     font-size: 25px;
   }
-}
-.detailed-scorecard { margin-top: 25px; }
-.innings-tabs { display:flex; gap:10px; margin-bottom:15px; }
-.innings-tabs button { padding:9px 16px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:7px; cursor:pointer; }
-.innings-tabs button.selected { background:#166534; color:#fff; border-color:#22c55e; }
-.scorecard-note { font-size:12px; color:#94a3b8; margin:10px 0 16px; }
-.table-wrap { overflow-x:auto; margin:12px 0; }
-.detailed-scorecard table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; white-space:nowrap; }
-.detailed-scorecard th,.detailed-scorecard td { padding:12px; border-bottom:1px solid #334155; }
-.detailed-scorecard th { color:#94a3b8; font-weight:500; }
-.delivery-stats { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
-.delivery-stats div { flex:1; min-width:65px; background:#1e293b; padding:10px; border-radius:7px; display:flex; flex-direction:column; gap:5px; }
-.delivery-stats span { color:#94a3b8; font-size:11px; }
-.delivery-stats strong { color:#4ade80; }
 
+  .page-heading {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ball-list > div {
+    gap: 8px;
+  }
+
+  .ball-list p {
+    font-size: 12px;
+  }
+}
+
+/* AI Match Insights */
+
+.ai-panel form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.ai-panel input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ai-panel .primary-btn {
+  width: 100%;
+  cursor: pointer;
+}
+
+.ai-panel .primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ai-answer {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(40, 160, 100, 0.08);
+  border: 1px solid rgba(40, 160, 100, 0.25);
+  text-align: left;
+}
+
+.ai-answer h3 {
+  margin: 0 0 8px;
+}
+
+.ai-answer p {
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ai-error {
+  color: #dc2626;
+  margin-top: 12px;
+}
+
+.ai-loading {
+  margin-top: 12px;
+}
