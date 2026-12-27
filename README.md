@@ -90,7 +90,16 @@ It is built using React, Node.js, Express, MongoDB, and Socket.IO.
 
 \- Google Gemini API
 
+## Application Screenshots
 
+### 1. Live Match Centre
+![Krikbuzz Live Match Centre](screenshots/live-match.png)
+
+### 2. Ball-by-Ball Commentary and AI Match Insights
+![Commentary and AI Insights](screenshots/commentary-ai.png)
+
+### 3. Fan Predictions and Leaderboard
+![Fan Predictions and Leaderboard](screenshots/predictions-leaderboard.png)
 
 \## Project Structure
 
